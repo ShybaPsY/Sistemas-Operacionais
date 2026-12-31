@@ -1,0 +1,166 @@
+LEGENDA:
+  flag[i] = 1  -> processo Pi quer entrar (ou esta) na RC
+  flag[i] = 0  -> processo Pi NAO quer entrar
+  turn    = i  -> a prioridade/vez atual e do processo Pi
+  RC           -> Regiao Critica
+
+
+============================================================
+ 1) 5a TENTATIVA  (quinta_tentativa.c)
+============================================================
+
+ESTADO INICIAL: flag[0]=0, flag[1]=0
+
+CENARIO A - Entrada sem disputa (P0 quer entrar sozinho)
+---------------------------------------------------------
+Passo | Acao P0                | Acao P1 | flag[0] flag[1] | obs
+------+------------------------+---------+-----------------+--------
+  1   | flag[0] = 1            |  ---    |   1     0       | anuncia
+  2   | while(flag[1]) -> F    |  ---    |   1     0       | passa
+  3   | < ENTRA NA RC >        |  ---    |   1     0       | RC livre
+  4   | (executa RC)           |  ---    |   1     0       |
+  5   | flag[0] = 0            |  ---    |   0     0       | sai
+
+
+CENARIO B - Disputa simultanea (mostra a MUTUA CORTESIA)
+---------------------------------------------------------
+Passo| P0                       | P1                       |f[0] f[1]
+-----+--------------------------+--------------------------+---------
+  1  | flag[0] = 1              | flag[1] = 1              | 1   1
+  2  | while(flag[1]) -> V      | while(flag[0]) -> V      | 1   1
+  3  | flag[0] = 0  (cede)      | flag[1] = 0  (cede)      | 0   0
+  4  | <delay>                  | <delay>                  | 0   0
+  5  | flag[0] = 1              | flag[1] = 1              | 1   1
+  6  | while(flag[1]) -> V      | while(flag[0]) -> V      | 1   1
+  7  | flag[0] = 0              | flag[1] = 0              | 0   0
+ ... | (pode repetir)           | (pode repetir)           | LIVELOCK!
+
+OBSERVACAO: na pratica, o escalonador raramente mantem essa
+sincronia perfeita; as velocidades relativas dos processos
+quebram o empate e algum deles entra na RC. Mas o LIVELOCK e
+uma POSSIBILIDADE TEORICA, o que invalida a 5a tentativa
+como solucao geral (confirma o que o slide pag.37 diz).
+
+
+CENARIO C - Entrada sequencial (caso comum)
+---------------------------------------------------------
+Passo| P0                       | P1                       |f[0] f[1]
+-----+--------------------------+--------------------------+---------
+  1  | flag[0] = 1              |                          | 1   0
+  2  | while(flag[1]) -> F      |                          | 1   0
+  3  | RC: contador++           | flag[1] = 1              | 1   1
+  4  | (ainda na RC)            | while(flag[0]) -> V      | 1   1
+  5  | (ainda na RC)            | flag[1] = 0 (cede)       | 1   0
+  6  | flag[0] = 0 (sai da RC)  | <delay>                  | 0   0
+  7  |                          | flag[1] = 1              | 0   1
+  8  |                          | while(flag[0]) -> F      | 0   1
+  9  |                          | RC: contador++           | 0   1
+ 10  |                          | flag[1] = 0              | 0   0
+
+==> Exclusao mutua FOI respeitada: nunca houve flag[0]=1 E
+    flag[1]=1 com algum dos dois efetivamente dentro da RC.
+
+
+
+============================================================
+ 2) DEKKER - 2 processos  (dekker_2.c)
+============================================================
+
+ESTADO INICIAL: flag[0]=0, flag[1]=0, turn=0
+
+CENARIO A - Disputa simultanea (turn DESEMPATA)
+---------------------------------------------------------
+Passo| P0                          | P1                          |f[0] f[1] turn
+-----+-----------------------------+-----------------------------+--------------
+  1  | flag[0] = 1                 | flag[1] = 1                 | 1   1   0
+  2  | while(flag[1]) -> V         | while(flag[0]) -> V         | 1   1   0
+  3  | if(turn != 0) -> F (insiste)| if(turn != 1) -> V (cede)   | 1   1   0
+  4  | (loop while flag[1])        | flag[1] = 0                 | 1   0   0
+  5  | while(flag[1]) -> F         | while(turn != 1) -> espera  | 1   0   0
+  6  | <ENTRA NA RC>               | (busy wait)                 | 1   0   0
+  7  | contador++                  | (busy wait)                 | 1   0   0
+  8  | turn = 1                    | while(turn != 1) -> F       | 1   0   1
+  9  | flag[0] = 0                 | flag[1] = 1                 | 0   1   1
+ 10  | (fora da RC)                | while(flag[0]) -> F         | 0   1   1
+ 11  |                             | <ENTRA NA RC>               | 0   1   1
+ 12  |                             | contador++                  | 0   1   1
+ 13  |                             | turn = 0                    | 0   1   0
+ 14  |                             | flag[1] = 0                 | 0   0   0
+
+==> Sem livelock: turn quebra o empate. Exclusao mutua OK.
+
+
+CENARIO B - Entrada sem disputa
+---------------------------------------------------------
+Passo| P0                          | P1   |f[0] f[1] turn
+-----+-----------------------------+------+--------------
+  1  | flag[0] = 1                 | ---  | 1   0   0
+  2  | while(flag[1]) -> F         | ---  | 1   0   0
+  3  | <ENTRA NA RC>               | ---  | 1   0   0
+  4  | turn = 1; flag[0] = 0       | ---  | 0   0   1
+
+
+
+============================================================
+ 3) DEKKER GENERALIZADO - 3 processos  (dekker_3.c)
+============================================================
+
+ESTADO INICIAL: flag[0]=0, flag[1]=0, flag[2]=0, turn=0
+
+CENARIO A - Os 3 querem entrar ao mesmo tempo
+---------------------------------------------------------
+Passo| P0                  | P1                  | P2                  |f[0] f[1] f[2] turn
+-----+---------------------+---------------------+---------------------+-------------------
+  1  | flag[0]=1           | flag[1]=1           | flag[2]=1           | 1  1  1   0
+  2  | for j=1: f[1]=1     | for j=0: f[0]=1     | for j=0: f[0]=1     | 1  1  1   0
+  3  | if turn!=0 F insist | if turn!=1 V cede   | if turn!=2 V cede   | 1  1  1   0
+  4  | (while flag[1])     | flag[1]=0;          | flag[2]=0;          | 1  0  0   0
+  5  |                     | while turn!=1 espera| while turn!=2 espera| 1  0  0   0
+  6  | while(f[1]) -> F    |                     |                     | 1  0  0   0
+  7  | for j=2: f[2]=0 OK  |                     |                     | 1  0  0   0
+  8  | <ENTRA NA RC>       |                     |                     | 1  0  0   0
+  9  | contador++          |                     |                     | 1  0  0   0
+ 10  | turn = 1            | while turn!=1 -> F  |                     | 1  0  0   1
+ 11  | flag[0] = 0         | flag[1] = 1         |                     | 0  1  0   1
+ 12  |                     | for j=0: f[0]=0 OK  |                     | 0  1  0   1
+ 13  |                     | for j=2: f[2]=0 OK  |                     | 0  1  0   1
+ 14  |                     | <ENTRA NA RC>       |                     | 0  1  0   1
+ 15  |                     | contador++          |                     | 0  1  0   1
+ 16  |                     | turn = 2            | while turn!=2 -> F  | 0  1  0   2
+ 17  |                     | flag[1] = 0         | flag[2] = 1         | 0  0  1   2
+ 18  |                     |                     | for j=0,1: f=0 OK   | 0  0  1   2
+ 19  |                     |                     | <ENTRA NA RC>       | 0  0  1   2
+ 20  |                     |                     | contador++; turn=0  | 0  0  1   0
+ 21  |                     |                     | flag[2]=0           | 0  0  0   0
+
+==> Apenas 1 processo por vez na RC. Os outros 2 ficam em
+    busy wait esperando "turn" virar deles. Round-robin
+    pela formula: turn = (id + 1) % 3.
+
+
+CENARIO B - Apenas P2 quer entrar
+---------------------------------------------------------
+Passo| P2                                                |f[0] f[1] f[2] turn
+-----+---------------------------------------------------+-------------------
+  1  | flag[2] = 1                                       | 0  0  1   0
+  2  | for j=0: while(flag[0]) -> F                      | 0  0  1   0
+  3  | for j=1: while(flag[1]) -> F                      | 0  0  1   0
+  4  | <ENTRA NA RC>                                     | 0  0  1   0
+  5  | contador++                                        | 0  0  1   0
+  6  | turn = 0;  flag[2] = 0                            | 0  0  0   0
+
+==> Quando os outros estao parados, o processo entra
+    direto, sem precisar consultar turn.
+
+
+============================================================
+ CONCLUSAO
+============================================================
+ - 5a TENTATIVA: garante exclusao mutua, mas SOFRE livelock
+   teorico (mutua cortesia indefinida).
+ - DEKKER 2P: corrige o livelock usando turn como
+   desempatador. Custa busy-wait.
+ - DEKKER 3P: mesma ideia generalizada. Cada processo
+   verifica TODOS os outros flags; turn serpenteia em
+   round-robin (id+1) % N.
+============================================================
